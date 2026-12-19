@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import urllib.request
+import certifi
 import zipfile
 from pathlib import Path
 
@@ -40,7 +42,9 @@ def ensure_web2py() -> None:
         WEB2PY_ARCHIVE,
         headers={"User-Agent": "Sahana-Eden-Wasmer-Launcher"},
     )
-    with urllib.request.urlopen(request, timeout=180) as response:
+    # Use certifi's Mozilla CA roots: the WASIX image may lack a system CA bundle.
+    tls_context = ssl.create_default_context(cafile=certifi.where())
+    with urllib.request.urlopen(request, timeout=180, context=tls_context) as response:
         archive_path.write_bytes(response.read())
     with zipfile.ZipFile(archive_path) as archive:
         archive.extractall("/tmp/web2py-unpack")
