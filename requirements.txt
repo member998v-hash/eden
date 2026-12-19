@@ -4,4 +4,3 @@ requests>=2.26.0
 certifi>=2024.2.2
 # PostgreSQL DB adapter required by PyDAL's postgres backend
 psycopg2-binary>=2.9.10,<3
-
