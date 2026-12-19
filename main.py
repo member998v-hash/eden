@@ -154,8 +154,13 @@ def configure_eden() -> None:
 
     # Keep credentials out of the repository; generate the instance-local config.
     generated = f'''# Generated at container startup; do not commit this file.
+# Follow Eden's native config order: import the selected template first,
+# then apply deployment-specific overrides so the template cannot overwrite
+# database credentials or production security settings.
 FINISHED_EDITING_CONFIG_FILE = True
 settings.base.template = "default"
+settings.import_template()
+
 settings.database.db_type = "postgres"
 settings.database.host = {host!r}
 settings.database.port = {int(port)}
@@ -168,7 +173,6 @@ settings.base.public_url = {os.environ.get("PUBLIC_URL", "")!r}
 settings.base.debug = False
 settings.base.migrate = True
 settings.auth.hmac_key = {secret!r}
-settings.import_template()
 '''
     config_path.write_text(generated, encoding="utf-8")
 
