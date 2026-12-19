@@ -225,6 +225,8 @@ def main() -> None:
         web2py_path = str(WEB2PY_DIR)
         if web2py_path not in sys.path:
             sys.path.insert(0, web2py_path)
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
         from gluon.shell import run as web2py_shell_run
 
         log("Web2py shell API loaded")
@@ -232,10 +234,19 @@ def main() -> None:
         script = os.path.join(
             "applications", "eden", "static", "scripts", "tools", "noop.py"
         )
-        web2py_shell_run(
-            "eden", plain=True, import_models=True, startfile=script
-        )
-        log("Web2py native shell API returned; inspect preceding model output for errors")
+        model_output = StringIO()
+        with redirect_stdout(model_output), redirect_stderr(model_output):
+            web2py_shell_run(
+                "eden", plain=True, import_models=True, startfile=script
+            )
+        initialization_output = model_output.getvalue()
+        for line in initialization_output.splitlines():
+            log(f"[Eden model] {line}")
+        if "Traceback (most recent call last):" in initialization_output:
+            raise RuntimeError(
+                "Web2py shell reported an Eden model/initialization exception."
+            )
+        log("Official Eden model initialization completed")
     except BaseException as error:
         log(f"Web2py native shell API raised: {error!r}")
         raise RuntimeError("Eden database initialization/migrations failed; see preceding Web2py traceback.") from error
