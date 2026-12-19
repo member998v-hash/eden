@@ -58,6 +58,41 @@ def ensure_web2py() -> None:
     if not marker.is_file():
         raise RuntimeError("Web2py source download was incomplete")
 
+    # GitHub source ZIP archives omit Git submodules. Web2py 3.3.3 pins
+    # these exact submodule commits; fetch each one explicitly so the runtime
+    # has the same dependency tree as a recursive Git checkout.
+    submodules = {
+        "pydal": ("web2py/pydal", "b515c362e83006e79f681ff6491e4a4ab8566acb"),
+        "yatl": ("web2py/yatl", "1d690b11855b94d6610c7d6532d10cecca9e73a2"),
+        "rocket3": ("web2py/rocket3", "4154030489ebab15b96d1f90a6f288cf4f64dd23"),
+    }
+    tls_context = ssl.create_default_context(cafile=certifi.where())
+    for name, (repository, commit) in submodules.items():
+        destination = WEB2PY_DIR / "gluon" / "packages" / name
+        if destination.exists() and any(destination.iterdir()):
+            continue
+        log(f"Fetching Web2py dependency {name}...")
+        url = f"https://github.com/{repository}/archive/{commit}.zip"
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "Sahana-Eden-Wasmer-Launcher"}
+        )
+        with urllib.request.urlopen(request, timeout=180, context=tls_context) as response:
+            payload = response.read()
+        temp_zip = Path(f"/tmp/{name}-{commit}.zip")
+        temp_dir = Path(f"/tmp/{name}-{commit}-unpack")
+        temp_zip.write_bytes(payload)
+        with zipfile.ZipFile(temp_zip) as archive:
+            archive.extractall(temp_dir)
+        roots = [p for p in temp_dir.iterdir() if p.is_dir()]
+        if not roots:
+            raise RuntimeError(f"Web2py dependency archive is empty: {name}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists():
+            shutil.rmtree(destination)
+        roots[0].rename(destination)
+        temp_zip.unlink(missing_ok=True)
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 def configure_eden() -> None:
     if not (ROOT / "modules" / "templates" / "000_config.py").is_file():
