@@ -120,31 +120,6 @@ def patch_portalocker_for_wasmer() -> None:
     log("Patched Pydal portalocker to use its no-lock fallback on Wasmer.")
 
 
-def patch_eden_updatecheck() -> None:
-    """Make Eden's dependency preflight WASIX-safe without hiding missing imports."""
-    checker = APP_DIR / "modules" / "updatechk.py"
-    if not checker.is_file():
-        raise RuntimeError("Eden dependency checker was not found.")
-    source = checker.read_text(encoding="utf-8")
-
-    unsafe_blank_check = '                for dependency in dependencies:\n                    if dependency[0] == "#":'
-    safe_blank_check = '                for dependency in dependencies:\n                    if not dependency.strip():\n                        continue\n                    if dependency[0] == "#":'
-    if unsafe_blank_check in source:
-        source = source.replace(unsafe_blank_check, safe_blank_check, 1)
-    elif safe_blank_check not in source:
-        raise RuntimeError("Could not locate Eden requirements parser blank-line guard.")
-
-    old_import = '                        __import__(remove_prefix(dependency))'
-    new_import = '                        module = "psycopg2" if dependency == "psycopg2-binary" else dependency\n                        __import__(remove_prefix(module))'
-    if old_import in source:
-        source = source.replace(old_import, new_import, 1)
-    elif new_import not in source:
-        raise RuntimeError("Could not locate Eden dependency import check.")
-
-    checker.write_text(source, encoding="utf-8")
-    log("Patched Eden dependency checks for blank lines and psycopg2 import alias.")
-
-
 def configure_eden() -> None:
     if not (ROOT / "modules" / "templates" / "000_config.py").is_file():
         raise RuntimeError("Eden source tree is incomplete: config template missing")
@@ -184,30 +159,32 @@ def configure_eden() -> None:
     if not secret or len(secret) < 32:
         raise RuntimeError("Set EDEN_HMAC_KEY to a random secret of at least 32 characters.")
 
-    # Keep credentials out of the repository; generate the instance-local config.
-    generated = f'''# Generated at container startup; do not commit this file.
-# Follow Eden's native config order: import the selected template first,
-# then apply deployment-specific overrides so the template cannot overwrite
-# database credentials or production security settings.
-FINISHED_EDITING_CONFIG_FILE = True
-VERSION = 1
-settings.base.template = "default"
-settings.import_template()
-
-settings.database.db_type = "postgres"
-settings.database.host = {host!r}
-settings.database.port = {int(port)}
-settings.database.database = {database!r}
-settings.database.username = {username!r}
-settings.database.password = {password!r}
-settings.base.system_name = "Sahana Eden"
-settings.base.system_name_short = "Sahana Eden"
-settings.base.public_url = {os.environ.get("PUBLIC_URL", "")!r}
-settings.base.debug = False
-settings.base.migrate = True
-settings.auth.hmac_key = {secret!r}
-'''
-    config_path.write_text(generated, encoding="utf-8")
+    # Start from Eden's unmodified upstream configuration template. Only
+    # deployment-specific values are changed; all native Eden settings remain.
+    template = template_path.read_text(encoding="utf-8")
+    template = template.replace(
+        "FINISHED_EDITING_CONFIG_FILE = False",
+        "FINISHED_EDITING_CONFIG_FILE = True",
+        1,
+    )
+    template = template.replace(
+        'settings.base.template = "default"',
+        'settings.base.template = "default"',
+        1,
+    )
+    template = template.replace(
+        'settings.auth.hmac_key = "akeytochange"',
+        f"settings.auth.hmac_key = {secret!r}",
+        1,
+    )
+    # Apply DB and production overrides after the official settings.import_template()
+    # call, preserving the upstream template's complete configuration structure.
+    marker = "settings.import_template()"
+    if marker not in template:
+        raise RuntimeError("Official Eden config template has no settings.import_template()")
+    overrides = f'''\n\n# Wasmer Edge deployment overrides (secrets are injected at runtime)\nsettings.database.db_type = "postgres"\nsettings.database.host = {host!r}\nsettings.database.port = {int(port)}\nsettings.database.database = {database!r}\nsettings.database.username = {username!r}\nsettings.database.password = {password!r}\nsettings.base.system_name = "Sahana Eden"\nsettings.base.system_name_short = "Sahana Eden"\nsettings.base.public_url = {os.environ.get("PUBLIC_URL", "")!r}\nsettings.base.debug = False\nsettings.base.migrate = True\n'''
+    template = template.replace(marker, marker + overrides, 1)
+    config_path.write_text(template, encoding="utf-8")
 
 
 def main() -> None:
@@ -215,7 +192,6 @@ def main() -> None:
     # Apply on every process start, including when Web2py already exists in /tmp.
     patch_portalocker_for_wasmer()
     configure_eden()
-    patch_eden_updatecheck()
 
     port = int(os.environ.get("PORT", "8080"))
     admin_password = os.environ.get("WEB2PY_ADMIN_PASSWORD")
