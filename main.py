@@ -93,19 +93,24 @@ def ensure_web2py() -> None:
         temp_zip.unlink(missing_ok=True)
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    # WASI exposes fcntl but does not implement flock. Use Pydal's no-lock
-    # fallback for this single-instance deployment.
+    # WASI exposes the fcntl module, but its flock syscall is not implemented.
+    # Select Pydal's existing no-lock branch instead of its POSIX branch.
     if sys.platform == "wasi":
-        portalocker = WEB2PY_DIR / "gluon" / "packages" / "pydal" / "pydal" / "contrib" / "portalocker.py"
+        portalocker = (
+            WEB2PY_DIR / "gluon" / "packages" / "pydal" / "pydal"
+            / "contrib" / "portalocker.py"
+        )
         source = portalocker.read_text(encoding="utf-8")
+        posix_branch = 'elif os_locking == "posix":'
+        if posix_branch not in source:
+            raise RuntimeError("Could not locate Pydal POSIX file-lock branch")
         source = source.replace(
-            "    def lock(file, flags):\\n        fcntl.flock(file.fileno(), flags)\\n\\n"
-            "    def unlock(file):\\n        fcntl.flock(file.fileno(), fcntl.LOCK_UN)\\n",
-            "    def lock(file, flags):\\n        pass  # WASI flock unavailable\\n\\n"
-            "    def unlock(file):\\n        pass  # WASI flock unavailable\\n",
+            posix_branch,
+            'elif os_locking == "posix" and sys.platform != "wasi":',
+            1,
         )
         portalocker.write_text(source, encoding="utf-8")
-        log("Applied WASI-compatible Pydal file-lock fallback.")
+        log("Applied WASI no-lock branch; fcntl.flock will not be called.")
 
 
 def configure_eden() -> None:
