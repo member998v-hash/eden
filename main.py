@@ -216,7 +216,20 @@ def main() -> None:
 
     # Use Web2py native shell API; retain Eden model order and official no-op script.
     diagnostic_runner = WEB2PY_DIR / "eden_wasmer_initialize.py"
-    diagnostic_code = "import os, sys, traceback\\nfrom gluon.shell import run\\nscript = os.path.join('applications', 'eden', 'static', 'scripts', 'tools', 'noop.py')\\nprint('[Sahana Eden] Web2py shell API loaded', flush=True)\\nprint('[Sahana Eden] Importing official Eden models', flush=True)\\ntry:\\n    run('eden', plain=True, import_models=True, startfile=script)\\nexcept BaseException as error:\\n    print('[Sahana Eden] Web2py shell API raised: %r' % (error,), flush=True)\\n    traceback.print_exc()\\n    sys.exit(1)\\nprint('[Sahana Eden] Official Eden model initialization completed', flush=True)\\n"
+    diagnostic_code = """import os, sys, traceback
+from gluon.shell import run
+
+script = os.path.join("applications", "eden", "static", "scripts", "tools", "noop.py")
+print("[Sahana Eden] Web2py shell API loaded", flush=True)
+print("[Sahana Eden] Importing official Eden models", flush=True)
+try:
+    run("eden", plain=True, import_models=True, startfile=script)
+except BaseException as error:
+    print("[Sahana Eden] Web2py shell API raised: %r" % (error,), flush=True)
+    traceback.print_exc()
+    sys.exit(1)
+print("[Sahana Eden] Official Eden model initialization completed", flush=True)
+"""
     diagnostic_runner.write_text(diagnostic_code, encoding="utf-8")
 
     log("Running Eden initialization through Web2py native shell API...")
