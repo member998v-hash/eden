@@ -120,6 +120,31 @@ def patch_portalocker_for_wasmer() -> None:
     log("Patched Pydal portalocker to use its no-lock fallback on Wasmer.")
 
 
+def patch_eden_updatecheck() -> None:
+    """Make Eden's dependency preflight WASIX-safe without hiding missing imports."""
+    checker = APP_DIR / "modules" / "updatechk.py"
+    if not checker.is_file():
+        raise RuntimeError("Eden dependency checker was not found.")
+    source = checker.read_text(encoding="utf-8")
+
+    unsafe_blank_check = '                for dependency in dependencies:\\n                    if dependency[0] == "#":'
+    safe_blank_check = '                for dependency in dependencies:\\n                    if not dependency.strip():\\n                        continue\\n                    if dependency[0] == "#":'
+    if unsafe_blank_check in source:
+        source = source.replace(unsafe_blank_check, safe_blank_check, 1)
+    elif safe_blank_check not in source:
+        raise RuntimeError("Could not locate Eden requirements parser blank-line guard.")
+
+    old_import = '                        __import__(remove_prefix(dependency))'
+    new_import = '                        module = "psycopg2" if dependency == "psycopg2-binary" else dependency\\n                        __import__(remove_prefix(module))'
+    if old_import in source:
+        source = source.replace(old_import, new_import, 1)
+    elif new_import not in source:
+        raise RuntimeError("Could not locate Eden dependency import check.")
+
+    checker.write_text(source, encoding="utf-8")
+    log("Patched Eden dependency checks for blank lines and psycopg2 import alias.")
+
+
 def configure_eden() -> None:
     if not (ROOT / "modules" / "templates" / "000_config.py").is_file():
         raise RuntimeError("Eden source tree is incomplete: config template missing")
@@ -190,6 +215,7 @@ def main() -> None:
     # Apply on every process start, including when Web2py already exists in /tmp.
     patch_portalocker_for_wasmer()
     configure_eden()
+    patch_eden_updatecheck()
 
     port = int(os.environ.get("PORT", "8080"))
     admin_password = os.environ.get("WEB2PY_ADMIN_PASSWORD")
