@@ -165,6 +165,7 @@ def configure_eden() -> None:
 # then apply deployment-specific overrides so the template cannot overwrite
 # database credentials or production security settings.
 FINISHED_EDITING_CONFIG_FILE = True
+VERSION = 1
 settings.base.template = "default"
 settings.import_template()
 
