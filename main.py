@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Wasmer Edge entry point for Sahana Eden 6.3.
+
+The source repository is the Eden application. At startup this launcher obtains
+the Web2py version pinned by Eden's official setup guide, mounts this checkout
+as the /eden application, configures PostgreSQL from Wasmer's DB_* variables,
+initializes the application database, and starts Rocket on the platform port.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+WEB2PY_VERSION_COMMIT = "9005306"
+WEB2PY_ARCHIVE = (
+    "https://github.com/web2py/web2py/archive/"
+    f"{WEB2PY_VERSION_COMMIT}.zip"
+)
+WEB2PY_DIR = Path(os.environ.get("WEB2PY_DIR", "/tmp/web2py"))
+APP_DIR = WEB2PY_DIR / "applications" / "eden"
+
+
+def log(message: str) -> None:
+    print(f"[Sahana Eden] {message}", flush=True)
+
+
+def ensure_web2py() -> None:
+    marker = WEB2PY_DIR / "web2py.py"
+    if marker.is_file():
+        return
+    log("Fetching Web2py stable 3.3.3 source...")
+    archive_path = Path("/tmp/web2py-stable.zip")
+    request = urllib.request.Request(
+        WEB2PY_ARCHIVE,
+        headers={"User-Agent": "Sahana-Eden-Wasmer-Launcher"},
+    )
+    with urllib.request.urlopen(request, timeout=180) as response:
+        archive_path.write_bytes(response.read())
+    with zipfile.ZipFile(archive_path) as archive:
+        archive.extractall("/tmp/web2py-unpack")
+        roots = [p for p in Path("/tmp/web2py-unpack").iterdir() if p.is_dir()]
+        if not roots:
+            raise RuntimeError("Web2py archive did not contain a source directory")
+        if WEB2PY_DIR.exists():
+            shutil.rmtree(WEB2PY_DIR)
+        roots[0].rename(WEB2PY_DIR)
+    archive_path.unlink(missing_ok=True)
+    if not marker.is_file():
+        raise RuntimeError("Web2py source download was incomplete")
+
+
+def configure_eden() -> None:
+    if not (ROOT / "modules" / "templates" / "000_config.py").is_file():
+        raise RuntimeError("Eden source tree is incomplete: config template missing")
+    APP_DIR.parent.mkdir(parents=True, exist_ok=True)
+    if APP_DIR.exists() or APP_DIR.is_symlink():
+        if APP_DIR.is_symlink() or APP_DIR.is_file():
+            APP_DIR.unlink()
+        else:
+            shutil.rmtree(APP_DIR)
+    try:
+        APP_DIR.symlink_to(ROOT, target_is_directory=True)
+    except OSError:
+        shutil.copytree(
+            ROOT,
+            APP_DIR,
+            ignore=shutil.ignore_patterns(".git", ".anybuild", "web2py", "__pycache__"),
+        )
+
+    config_path = APP_DIR / "models" / "000_config.py"
+    template_path = APP_DIR / "modules" / "templates" / "000_config.py"
+    if not config_path.exists():
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(template_path, config_path)
+
+    host = os.environ.get("DB_HOST")
+    database = os.environ.get("DB_NAME")
+    username = os.environ.get("DB_USERNAME")
+    password = os.environ.get("DB_PASSWORD")
+    port = os.environ.get("DB_PORT", "5432")
+    if not all((host, database, username, password)):
+        raise RuntimeError(
+            "PostgreSQL is not configured. Enable Wasmer's managed PostgreSQL "
+            "service and provide DB_HOST, DB_NAME, DB_USERNAME, DB_PASSWORD."
+        )
+
+    secret = os.environ.get("EDEN_HMAC_KEY")
+    if not secret or len(secret) < 32:
+        raise RuntimeError("Set EDEN_HMAC_KEY to a random secret of at least 32 characters.")
+
+    # Keep credentials out of the repository; generate the instance-local config.
+    generated = f'''# Generated at container startup; do not commit this file.
+FINISHED_EDITING_CONFIG_FILE = True
+settings.base.template = "default"
+settings.database.db_type = "postgres"
+settings.database.host = {host!r}
+settings.database.port = {int(port)}
+settings.database.database = {database!r}
+settings.database.username = {username!r}
+settings.database.password = {password!r}
+settings.base.system_name = "Sahana Eden"
+settings.base.system_name_short = "Sahana Eden"
+settings.base.public_url = {os.environ.get("PUBLIC_URL", "")!r}
+settings.base.debug = False
+settings.base.migrate = True
+settings.auth.hmac_key = {secret!r}
+settings.import_template()
+'''
+    config_path.write_text(generated, encoding="utf-8")
+
+
+def main() -> None:
+    ensure_web2py()
+    configure_eden()
+
+    port = int(os.environ.get("PORT", "8080"))
+    admin_password = os.environ.get("WEB2PY_ADMIN_PASSWORD")
+    if not admin_password:
+        raise RuntimeError("Set WEB2PY_ADMIN_PASSWORD in Wasmer secrets.")
+
+    noop = APP_DIR / "static" / "scripts" / "tools" / "noop.py"
+    if not noop.is_file():
+        raise RuntimeError("Eden database initialization script was not found.")
+
+    log("Running Eden database initialization/migrations...")
+    subprocess.run(
+        [
+            sys.executable,
+            "web2py.py",
+            "-S", "eden",
+            "-M",
+            "-R", str(noop.relative_to(WEB2PY_DIR)),
+        ],
+        cwd=WEB2PY_DIR,
+        check=True,
+        env=os.environ.copy(),
+    )
+
+    log(f"Starting Web2py Rocket on 0.0.0.0:{port}")
+    os.execvpe(
+        sys.executable,
+        [
+            sys.executable,
+            "web2py.py",
+            "--no_gui",
+            "-a", admin_password,
+            "-i", "0.0.0.0",
+            "-p", str(port),
+        ],
+        os.environ.copy(),
+    )
+
+
+if __name__ == "__main__":
+    main()
