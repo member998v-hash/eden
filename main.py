@@ -93,6 +93,20 @@ def ensure_web2py() -> None:
         temp_zip.unlink(missing_ok=True)
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+    # WASI exposes fcntl but does not implement flock. Use Pydal's no-lock
+    # fallback for this single-instance deployment.
+    if sys.platform == "wasi":
+        portalocker = WEB2PY_DIR / "gluon" / "packages" / "pydal" / "pydal" / "contrib" / "portalocker.py"
+        source = portalocker.read_text(encoding="utf-8")
+        source = source.replace(
+            "    def lock(file, flags):\\n        fcntl.flock(file.fileno(), flags)\\n\\n"
+            "    def unlock(file):\\n        fcntl.flock(file.fileno(), fcntl.LOCK_UN)\\n",
+            "    def lock(file, flags):\\n        pass  # WASI flock unavailable\\n\\n"
+            "    def unlock(file):\\n        pass  # WASI flock unavailable\\n",
+        )
+        portalocker.write_text(source, encoding="utf-8")
+        log("Applied WASI-compatible Pydal file-lock fallback.")
+
 
 def configure_eden() -> None:
     if not (ROOT / "modules" / "templates" / "000_config.py").is_file():
