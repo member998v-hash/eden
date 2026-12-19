@@ -93,24 +93,31 @@ def ensure_web2py() -> None:
         temp_zip.unlink(missing_ok=True)
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    # WASI exposes the fcntl module, but its flock syscall is not implemented.
-    # Select Pydal's existing no-lock branch instead of its POSIX branch.
-    if sys.platform == "wasi":
-        portalocker = (
-            WEB2PY_DIR / "gluon" / "packages" / "pydal" / "pydal"
-            / "contrib" / "portalocker.py"
-        )
-        source = portalocker.read_text(encoding="utf-8")
-        posix_branch = 'elif os_locking == "posix":'
-        if posix_branch not in source:
-            raise RuntimeError("Could not locate Pydal POSIX file-lock branch")
-        source = source.replace(
-            posix_branch,
-            'elif os_locking == "posix" and sys.platform != "wasi":',
-            1,
-        )
-        portalocker.write_text(source, encoding="utf-8")
-        log("Applied WASI no-lock branch; fcntl.flock will not be called.")
+    # Wasmer's WASIX runtime exposes the fcntl module, but the flock
+    # syscall is not implemented. Do not rely on sys.platform here: the
+    # runtime may report a different WASI/WASIX platform string.
+    patch_portalocker_for_wasmer()
+
+
+def patch_portalocker_for_wasmer() -> None:
+    """Select Pydal's built-in no-lock fallback on this single-instance app."""
+    portalocker = (
+        WEB2PY_DIR / "gluon" / "packages" / "pydal" / "pydal"
+        / "contrib" / "portalocker.py"
+    )
+    if not portalocker.is_file():
+        raise RuntimeError(f"Pydal portalocker module not found: {portalocker}")
+    source = portalocker.read_text(encoding="utf-8")
+    posix_branch = 'elif os_locking == "posix":'
+    patched_branch = 'elif os_locking == "posix" and False:'
+    if patched_branch in source:
+        log("Pydal no-lock fallback is already active.")
+        return
+    if posix_branch not in source:
+        raise RuntimeError("Could not locate Pydal POSIX file-lock branch")
+    source = source.replace(posix_branch, patched_branch, 1)
+    portalocker.write_text(source, encoding="utf-8")
+    log("Patched Pydal portalocker to use its no-lock fallback on Wasmer.")
 
 
 def configure_eden() -> None:
@@ -179,6 +186,8 @@ settings.auth.hmac_key = {secret!r}
 
 def main() -> None:
     ensure_web2py()
+    # Apply on every process start, including when Web2py already exists in /tmp.
+    patch_portalocker_for_wasmer()
     configure_eden()
 
     port = int(os.environ.get("PORT", "8080"))
