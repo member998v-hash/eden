@@ -214,15 +214,34 @@ def main() -> None:
         ) from error
     log(f"PostgreSQL driver available: psycopg2 {psycopg2.__version__}")
 
-    log("Running Eden database initialization/migrations...")
+    # Keep Eden's documented -S/-M/-R initialization sequence, but run the
+    # documented no-op through a diagnostic wrapper. This does not modify Eden
+    # source: it only exposes exceptions raised while load_all_models runs.
+    diagnostic_noop = WEB2PY_DIR / "eden_wasmer_noop.py"
+    diagnostic_noop.write_text(
+        "import traceback\\n"
+        "print('[Sahana Eden] Entering official s3db.load_all_models() initialization', flush=True)\\n"
+        "try:\\n"
+        "    s3db.load_all_models()\\n"
+        "except BaseException as error:\\n"
+        "    print('[Sahana Eden] Initialization script raised: %r' % (error,), flush=True)\\n"
+        "    traceback.print_exc()\\n"
+        "    raise\\n"
+        "print('[Sahana Eden] s3db.load_all_models() completed', flush=True)\\n",
+        encoding="utf-8",
+    )
+
+    log("Running Eden database initialization/migrations with upstream Web2py shell...")
+    command = [
+        sys.executable,
+        "web2py.py",
+        "-S", "eden",
+        "-M",
+        "-R", str(diagnostic_noop),
+    ]
+    log("Migration command: " + " ".join(command))
     migration = subprocess.run(
-        [
-            sys.executable,
-            "web2py.py",
-            "-S", "eden",
-            "-M",
-            "-R", str(noop.relative_to(WEB2PY_DIR)),
-        ],
+        command,
         cwd=WEB2PY_DIR,
         check=False,
         stdout=subprocess.PIPE,
@@ -233,10 +252,15 @@ def main() -> None:
     if migration.stdout:
         for line in migration.stdout.splitlines():
             log(f"[Eden migration] {line}")
+    log(
+        f"Web2py initialization process finished: returncode={migration.returncode}, "
+        f"output_chars={len(migration.stdout or '')}"
+    )
     if migration.returncode:
         raise RuntimeError(
             f"Eden database initialization/migrations failed "
-            f"(Web2py exit code {migration.returncode}). See migration output above."
+            f"(Web2py exit code {migration.returncode}). "
+            "The full captured Web2py output is printed above."
         )
 
     log(f"Starting Web2py Rocket on 0.0.0.0:{port}")
