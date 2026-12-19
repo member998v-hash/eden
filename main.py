@@ -239,7 +239,7 @@ def main() -> None:
     log(f"PostgreSQL driver available: psycopg2 {psycopg2.__version__}")
 
     log("Running Eden database initialization/migrations...")
-    subprocess.run(
+    migration = subprocess.run(
         [
             sys.executable,
             "web2py.py",
@@ -248,9 +248,20 @@ def main() -> None:
             "-R", str(noop.relative_to(WEB2PY_DIR)),
         ],
         cwd=WEB2PY_DIR,
-        check=True,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
         env=os.environ.copy(),
     )
+    if migration.stdout:
+        for line in migration.stdout.splitlines():
+            log(f"[Eden migration] {line}")
+    if migration.returncode:
+        raise RuntimeError(
+            f"Eden database initialization/migrations failed "
+            f"(Web2py exit code {migration.returncode}). See migration output above."
+        )
 
     log(f"Starting Web2py Rocket on 0.0.0.0:{port}")
     os.execvpe(
