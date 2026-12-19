@@ -30,7 +30,11 @@ if update_check_needed:
     try:
         import core as s3base
     except Exception as e:
-        errors.append(e.message)
+        # Python 3 exceptions do not expose the Python 2-era .message attribute.
+        # Preserve the original import failure so the setup report identifies
+        # the actual missing/broken Eden dependency instead of masking it with
+        # AttributeError while formatting the error.
+        errors.append("Eden core import failed (%s): %s" % (type(e).__name__, e))
 
     import sys
 
