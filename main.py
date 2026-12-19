@@ -63,7 +63,7 @@ def ensure_web2py() -> None:
     # has the same dependency tree as a recursive Git checkout.
     submodules = {
         "pydal": ("web2py/pydal", "b515c362e83006e79f681ff6491e4a4ab8566acb"),
-        "yatl": ("web2py/yatl", "1d690b11855b94d6610c7d6532d10cecca9e73a2"),
+        "yatl": ("web2py/yatl", "c6983a51909f76c48f4a40c93eea7f485321cd3f"),
         "rocket3": ("web2py/rocket3", "4154030489ebab15b96d1f90a6f288cf4f64dd23"),
     }
     tls_context = ssl.create_default_context(cafile=certifi.where())
