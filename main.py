@@ -214,55 +214,27 @@ def main() -> None:
         ) from error
     log(f"PostgreSQL driver available: psycopg2 {psycopg2.__version__}")
 
-    # Keep Eden's documented -S/-M/-R initialization sequence, but run the
-    # documented no-op through a diagnostic wrapper. This does not modify Eden
-    # source: it only exposes exceptions raised while load_all_models runs.
-    diagnostic_noop = WEB2PY_DIR / "eden_wasmer_noop.py"
-    diagnostic_noop.write_text(
-        "import traceback\\n"
-        "print('[Sahana Eden] Entering official s3db.load_all_models() initialization', flush=True)\\n"
-        "try:\\n"
-        "    s3db.load_all_models()\\n"
-        "except BaseException as error:\\n"
-        "    print('[Sahana Eden] Initialization script raised: %r' % (error,), flush=True)\\n"
-        "    traceback.print_exc()\\n"
-        "    raise\\n"
-        "print('[Sahana Eden] s3db.load_all_models() completed', flush=True)\\n",
-        encoding="utf-8",
-    )
+    # Use Web2py native shell API; retain Eden model order and official no-op script.
+    diagnostic_runner = WEB2PY_DIR / "eden_wasmer_initialize.py"
+    diagnostic_code = "import os, sys, traceback\\nfrom gluon.shell import run\\nscript = os.path.join('applications', 'eden', 'static', 'scripts', 'tools', 'noop.py')\\nprint('[Sahana Eden] Web2py shell API loaded', flush=True)\\nprint('[Sahana Eden] Importing official Eden models', flush=True)\\ntry:\\n    run('eden', plain=True, import_models=True, startfile=script)\\nexcept BaseException as error:\\n    print('[Sahana Eden] Web2py shell API raised: %r' % (error,), flush=True)\\n    traceback.print_exc()\\n    sys.exit(1)\\nprint('[Sahana Eden] Official Eden model initialization completed', flush=True)\\n"
+    diagnostic_runner.write_text(diagnostic_code, encoding="utf-8")
 
-    log("Running Eden database initialization/migrations with upstream Web2py shell...")
-    command = [
-        sys.executable,
-        "web2py.py",
-        "-S", "eden",
-        "-M",
-        "-R", str(diagnostic_noop),
-    ]
-    log("Migration command: " + " ".join(command))
+    log("Running Eden initialization through Web2py native shell API...")
+    command = [sys.executable, str(diagnostic_runner)]
+    log("Initialization command: " + " ".join(command))
     migration = subprocess.run(
-        command,
-        cwd=WEB2PY_DIR,
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=os.environ.copy(),
+        command, cwd=WEB2PY_DIR, check=False,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, env=os.environ.copy(),
     )
     if migration.stdout:
         for line in migration.stdout.splitlines():
             log(f"[Eden migration] {line}")
-    log(
-        f"Web2py initialization process finished: returncode={migration.returncode}, "
-        f"output_chars={len(migration.stdout or '')}"
-    )
+    log(f"Web2py initialization process finished: returncode={migration.returncode}, output_chars={len(migration.stdout or '')}")
     if migration.returncode:
         raise RuntimeError(
-            f"Eden database initialization/migrations failed "
-            f"(Web2py exit code {migration.returncode}). "
-            "The full captured Web2py output is printed above."
+            f"Eden database initialization/migrations failed (Web2py exit code {migration.returncode})."
         )
-
     log(f"Starting Web2py Rocket on 0.0.0.0:{port}")
     os.execvpe(
         sys.executable,
