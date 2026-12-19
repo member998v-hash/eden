@@ -190,6 +190,18 @@ def main() -> None:
     if not noop.is_file():
         raise RuntimeError("Eden database initialization script was not found.")
 
+    # Fail before invoking PyDAL's migration path if its PostgreSQL driver
+    # is absent. PyDAL 3.3.3's postgres adapter requires psycopg2.
+    try:
+        import psycopg2
+    except Exception as error:
+        raise RuntimeError(
+            "PostgreSQL driver psycopg2 is unavailable in this Wasmer Python "
+            "runtime. Confirm that the psycopg2-binary WASIX wheel was installed "
+            "from requirements.txt; database migration was not started."
+        ) from error
+    log(f"PostgreSQL driver available: psycopg2 {psycopg2.__version__}")
+
     log("Running Eden database initialization/migrations...")
     subprocess.run(
         [
