@@ -219,7 +219,6 @@ def main() -> None:
     # the actual Eden model failure. The native API itself does not require
     # a child process and preserves Eden's normal model ordering/commit path.
     log("Running Eden initialization through Web2py native shell API in-process...")
-    previous_directory = Path.cwd()
     try:
         os.chdir(WEB2PY_DIR)
         web2py_path = str(WEB2PY_DIR)
@@ -250,21 +249,27 @@ def main() -> None:
     except BaseException as error:
         log(f"Web2py native shell API raised: {error!r}")
         raise RuntimeError("Eden database initialization/migrations failed; see preceding Web2py traceback.") from error
-    finally:
-        os.chdir(previous_directory)
-    log(f"Starting Web2py Rocket on 0.0.0.0:{port}")
-    os.execvpe(
-        sys.executable,
-        [
-            sys.executable,
-            "web2py.py",
-            "--no_gui",
-            "-a", admin_password,
-            "-i", "0.0.0.0",
-            "-p", str(port),
-        ],
-        os.environ.copy(),
-    )
+    # Keep the process in the Web2py root. The previous launcher restored
+    # the Eden checkout as cwd and then tried to execute the relative path
+    # "web2py.py", which only exists inside WEB2PY_DIR. That made the final
+    # server start fail even after database initialization had succeeded.
+    #
+    # Start Web2py through its own in-process entry point instead of execvpe:
+    # this avoids relying on WASIX process replacement and preserves the
+    # already-loaded runtime and its pinned dependencies.
+    os.chdir(WEB2PY_DIR)
+    if str(WEB2PY_DIR) not in sys.path:
+        sys.path.insert(0, str(WEB2PY_DIR))
+    sys.argv = [
+        str(WEB2PY_DIR / "web2py.py"),
+        "--no_gui",
+        "-a", admin_password,
+        "-i", "0.0.0.0",
+        "-p", str(port),
+    ]
+    log(f"Starting Web2py Rocket in-process on 0.0.0.0:{port}")
+    from gluon.widget import start as web2py_start
+    web2py_start()
 
 
 if __name__ == "__main__":
