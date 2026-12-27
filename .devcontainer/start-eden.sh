@@ -62,13 +62,13 @@ path.write_text(text.rstrip() + block, encoding="utf-8")
 PY
 
 cd "$WEB2PY_DIR"
-echo "[Eden] Initializing application models and PostgreSQL schema..."
-python web2py.py -S eden -M -R applications/eden/static/scripts/tools/noop.py
-
 if [[ -f /tmp/eden-web2py.pid ]] && kill -0 "$(cat /tmp/eden-web2py.pid)" 2>/dev/null; then
   echo "[Eden] Web2py is already running (PID $(cat /tmp/eden-web2py.pid))."
   exit 0
 fi
+
+echo "[Eden] Initializing application models and PostgreSQL schema..."
+python web2py.py -S eden -M -R applications/eden/static/scripts/tools/noop.py
 
 echo "[Eden] Starting Web2py on 0.0.0.0:$PORT"
 nohup python web2py.py --no_gui -a "$WEB2PY_ADMIN_PASSWORD" -i 0.0.0.0 -p "$PORT" >/tmp/eden.log 2>&1 &
