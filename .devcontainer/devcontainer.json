@@ -10,7 +10,6 @@
       "onAutoForward": "openBrowser"
     }
   },
-  "postCreateCommand": "python -m pip install --no-cache-dir -r requirements.txt",
   "postStartCommand": "bash .devcontainer/start-eden.sh",
   "remoteUser": "vscode"
 }
