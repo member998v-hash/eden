@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd /workspaces/eden
+mkdir -p /tmp/web2py
+cd /tmp/web2py
 
 if [[ -f /tmp/eden-main.pid ]] && kill -0 "$(cat /tmp/eden-main.pid)" 2>/dev/null; then
   echo "Sahana Eden launcher is already running."
@@ -9,7 +10,7 @@ if [[ -f /tmp/eden-main.pid ]] && kill -0 "$(cat /tmp/eden-main.pid)" 2>/dev/nul
 fi
 
 echo "Starting Sahana Eden. First startup downloads Web2py and initializes PostgreSQL; this can take several minutes."
-nohup python main.py >/tmp/eden.log 2>&1 &
+nohup python /workspaces/eden/main.py >/tmp/eden.log 2>&1 &
 echo $! >/tmp/eden-main.pid
 
 for attempt in $(seq 1 360); do
