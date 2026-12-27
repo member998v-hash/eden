@@ -1,0 +1,40 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    command: sleep infinity
+    working_dir: /workspaces/eden
+    volumes:
+      - ..:/workspaces/eden
+    environment:
+      PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: eden
+      DB_USERNAME: eden
+      DB_PASSWORD: eden-dev-only-change
+      EDEN_HMAC_KEY: "codespaces-demo-only-change-this-key-32chars-minimum"
+      WEB2PY_ADMIN_PASSWORD: "eden-admin-demo-only-change"
+      PUBLIC_URL: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eden
+      POSTGRES_USER: eden
+      POSTGRES_PASSWORD: eden-dev-only-change
+    volumes:
+      - eden-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eden -d eden"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  eden-postgres-data:
